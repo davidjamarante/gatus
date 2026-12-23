@@ -5,9 +5,28 @@ updates:
     labels: ["dependencies"]
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 14
   - package-ecosystem: "gomod"
     directory: "/"
     open-pull-requests-limit: 3
     labels: ["dependencies"]
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 14
+  - package-ecosystem: "npm"
+    directory: "/web/app"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+  - package-ecosystem: "docker"
+    directory: "/"
+    labels: ["dependencies"]
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14

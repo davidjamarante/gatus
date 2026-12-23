@@ -1,0 +1,8 @@
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "Dockerfile"
+    expired_at: 2027-06-30
+    statement: >-
+      Accepted temporarily. Running as non-root by default would break existing volumes owned by root
+      and ICMP checks on hosts that restrict unprivileged ping. The Kubernetes example already runs as non-root.

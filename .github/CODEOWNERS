@@ -1,0 +1,10 @@
+# Files that control the pipeline or the published artifact
+/.github/                           @davidjamarante
+/Dockerfile                         @davidjamarante
+/Makefile                           @davidjamarante
+/.trivyignore.yaml                  @davidjamarante
+/SECURITY.md                        @davidjamarante
+
+# Instructions read by AI agents: a change here changes how agents behave
+/AGENTS.md                          @davidjamarante
+/.github/copilot-instructions.md    @davidjamarante

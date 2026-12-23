@@ -3,6 +3,8 @@ on:
   issue_comment:
     types: [created]
 
+permissions: {}
+
 jobs:
   check-command:
     runs-on: ubuntu-latest
@@ -12,80 +14,99 @@ jobs:
       checks: read # required to check if all ci checks have passed
     outputs:
       continue: ${{ steps.command.outputs.continue }}
+      ref: ${{ steps.command.outputs.ref }}
+      sha: ${{ steps.command.outputs.sha }}
     steps:
       - name: Check command trigger
         id: command
-        uses: github/command@v2
+        uses: github/command@3442f3fa1efe01bdb024b157083c337902d17372 # v2.0.3
         with:
           command: "/regenerate-static-assets"
           permissions: "write,admin" # The allowed permission levels to invoke this command
-          allow_forks: true
+          allow_forks: false
           allow_drafts: true
           skip_ci: true
           skip_completing: true
 
-  regenerate-static-assets:
+  # Runs code from the pull request, so it only gets a read-only token and no persisted credentials
+  build-static-assets:
     runs-on: ubuntu-latest
     needs: check-command
     if: ${{ needs.check-command.outputs.continue == 'true' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the exact commit that was reviewed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check-command.outputs.sha }}
+          persist-credentials: false
+      - name: Build static assets
+        run: |
+          make frontend-install
+          make frontend-build
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: static-assets
+          path: web/static
+          retention-days: 1
+
+  # Has write access, so files from the pull request are never written to disk nor executed here:
+  # the new commit is assembled directly from git objects
+  regenerate-static-assets:
+    runs-on: ubuntu-latest
+    needs: [check-command, build-static-assets]
     permissions:
       contents: write
     outputs:
       status: ${{ steps.commit.outputs.status }}
     steps:
-      - name: Get PR branch
-        id: pr
-        uses: actions/github-script@v9
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] credentials are needed to push
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          script: |
-            const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
-            });
-            core.setOutput('ref', pr.data.head.ref);
-            core.setOutput('repo', pr.data.head.repo.full_name);
-      - name: Checkout PR branch
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.pr.outputs.repo }}
-          ref: ${{ steps.pr.outputs.ref }}
-      - name: Regenerate static assets
-        run: |
-          make frontend-install
-          make frontend-build
+          name: static-assets
+          path: ${{ runner.temp }}/assets/web/static
       - name: Commit and push changes
         id: commit
+        env:
+          REF: ${{ needs.check-command.outputs.ref }}
+          SHA: ${{ needs.check-command.outputs.sha }}
+          ASSETS: ${{ runner.temp }}/assets
         run: |
-          echo "Checking for changes..."
-          if git diff --quiet; then
+          git fetch --quiet --depth=1 origin "${SHA}"
+          git read-tree "${SHA}"
+          git --work-tree="${ASSETS}" add --all --force -- web/static
+          TREE="$(git write-tree)"
+          if [ "${TREE}" = "$(git rev-parse "${SHA}^{tree}")" ]; then
             echo "No changes detected."
-            echo "status=no_changes" >> $GITHUB_OUTPUT
+            echo "status=no_changes" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          echo "Changes detected. Committing and pushing..."
-          git add . 
-          git commit -m "chore(ui): Regenerate static assets"
-          git push origin ${{ steps.pr.outputs.ref }}
-          echo "status=success" >> $GITHUB_OUTPUT
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          COMMIT="$(git commit-tree "${TREE}" -p "${SHA}" -m "chore(ui): Regenerate static assets")"
+          # Rejected as non-fast-forward if the branch moved after the command was issued
+          git push origin "${COMMIT}:refs/heads/${REF}"
+          echo "status=success" >> "$GITHUB_OUTPUT"
 
   create-response-comment:
     runs-on: ubuntu-latest
-    needs: [check-command, regenerate-static-assets]
+    needs: [check-command, build-static-assets, regenerate-static-assets]
     if: ${{ !cancelled() && needs.check-command.outputs.continue == 'true' }}
     permissions:
       pull-requests: write
     steps:
       - name: Create response comment
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          STATUS: ${{ needs.regenerate-static-assets.outputs.status }}
         with:
           script: |
-            const status = '${{ needs.regenerate-static-assets.outputs.status }}';
+            const status = process.env.STATUS;
             let reaction = 'hooray';
             let message = '';
-            var workflowUrl = `${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}`;
+            const workflowUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             if (status === 'no_changes') {
               message = `@${context.actor} No changes to commit ([ref](${workflowUrl})).`;
             } else if (status === 'success') {
