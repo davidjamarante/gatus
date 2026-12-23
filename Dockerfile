@@ -1,6 +1,6 @@
 # Build the go application into a binary
-FROM golang:alpine AS builder
-RUN apk --update add ca-certificates
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS builder
+RUN apk --no-cache add ca-certificates
 WORKDIR /app
 COPY . ./
 RUN go mod tidy -diff

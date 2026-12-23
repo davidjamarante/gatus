@@ -1,6 +1,6 @@
 module github.com/TwiN/gatus/v5
 
-go 1.26.3
+go 1.26.12
 
 require (
 	code.gitea.io/sdk/gitea v0.25.1

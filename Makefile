@@ -43,7 +43,7 @@ docker-build-and-run: docker-build docker-run
 
 .PHONY: frontend-install
 frontend-install:
-	npm --prefix web/app install
+	npm --prefix web/app ci
 
 .PHONY: frontend-build
 frontend-build:
